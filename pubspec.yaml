@@ -1,0 +1,10 @@
+name: flutter_app_driving_evals_workspace
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+workspace:
+  - packages/fixture_app
+  - packages/fixture_protocol
+  - packages/driving_evals

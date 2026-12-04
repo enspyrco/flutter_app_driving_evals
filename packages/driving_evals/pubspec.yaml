@@ -1,0 +1,16 @@
+name: driving_evals
+description: Measures how well each tool lets an agent drive a Flutter app, against an oracle in the app.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  checked_json: ^0.5.0
+  dart_mcp: ^0.5.2
+  vm_service: ^15.4.0
+
+dev_dependencies:
+  lints: ^6.1.0
+  test: ^1.25.6

@@ -1,0 +1,13 @@
+name: fixture_protocol
+description: What the fixture app's oracle and the eval harness say to each other.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  checked_json: ^0.5.0
+
+dev_dependencies:
+  lints: ^6.1.0
