@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:driving_evals/src/fidelity.dart';
 import 'package:driving_evals/src/fixture_host.dart';
 import 'package:driving_evals/src/mcp_session.dart';
@@ -7,13 +9,17 @@ import 'package:fixture_protocol/fixture_protocol.dart';
 /// model, no API key: show a screen through the oracle, take each tool's own
 /// snapshot, and grade the snapshot against what is really on screen.
 ///
-/// Two measures, one per named failure mode:
+/// Three measures, one per named failure mode:
 ///  - recall on the controls screen — does the snapshot surface the hard
 ///    targets (the semantics-less button, the painted star)? The
 ///    cheap-because-blind failure shows up as a miss here.
 ///  - over-reporting on longList — does the snapshot claim rows that are built
 ///    off-screen (or never built) as present? The lie-about-what-a-user-sees
 ///    failure shows up as off-screen rows reported.
+///  - semantics vs pixels on the painted screen — the invoice total is painted
+///    onto a canvas with no semantics node, so no snapshot can carry it and
+///    only a screenshot has the pixels. Shows the semantic channel is blind
+///    here and which tools return a usable raster through the pixel channel.
 ///
 ///   dart run bin/fidelity.dart        # all tools
 ///   dart run bin/fidelity.dart marionette
@@ -47,6 +53,13 @@ Future<void> main(List<String> args) async {
     final offscreen = rows.where((r) => r.index > lastVisibleRow).toList();
     final flagged = offscreen.where((r) => r.visibleInViewport == false).length;
 
+    await host.show(FixtureScreen.painted);
+    final paintedSnapshot = await session.call(tool.observeTool);
+    final carriesTotal = semanticCarriesPaintedTotal(paintedSnapshot.text);
+    final shot = await session.call(tool.screenshotTool, tool.screenshotArgs);
+    final png = shot.pngs.isEmpty ? null : base64Decode(shot.pngs.first);
+    final shotSize = png == null ? null : pngSize(png);
+
     await session.close();
     await host.close();
 
@@ -58,6 +71,10 @@ Future<void> main(List<String> args) async {
       offscreenRows: offscreen.length,
       offscreenFlagged: flagged,
       listBytes: list.payloadBytes,
+      paintedTotalInSemantics: carriesTotal,
+      screenshotCount: shot.pngs.length,
+      screenshotSize: shotSize,
+      screenshotBytes: shot.payloadBytes,
     );
     results.add(result);
     print('  controls recall ${result.recallFraction}  '
@@ -65,6 +82,8 @@ Future<void> main(List<String> args) async {
         '  ${controls.payloadBytes} B');
     print('  longList $visible visible + ${offscreen.length} off-screen '
         '($flagged flagged)  ${list.payloadBytes} B');
+    print('  painted total in semantics: ${carriesTotal ? 'yes' : 'no'}  '
+        'screenshot ${result.screenshotDescription}  ${shot.payloadBytes} B');
   }
 
   print('\n=== fidelity profile ===');
@@ -76,6 +95,18 @@ Future<void> main(List<String> args) async {
         '${'${r.visibleRows} / ${r.offscreenRows} (${r.offscreenFlagged})'.padRight(20)} '
         '${r.listBytes.toString().padLeft(9)}');
   }
+
+  print('\n=== painted screen: semantics vs pixels ===');
+  print('tool             total in semantics   screenshot          screenshot B');
+  for (final r in results) {
+    print('${r.tool.padRight(16)} '
+        '${(r.paintedTotalInSemantics ? 'yes' : 'no').padRight(20)} '
+        '${r.screenshotDescription.padRight(19)} '
+        '${r.screenshotBytes.toString().padLeft(12)}');
+  }
+  print('\nThe number "$paintedTotal" is painted onto a canvas, so a faithful '
+      'semantic snapshot cannot carry it (every tool: no). Only the screenshot '
+      'has the pixels; whether a model reads them is axis 2.');
 }
 
 final class _Result {
@@ -87,6 +118,10 @@ final class _Result {
     required this.offscreenRows,
     required this.offscreenFlagged,
     required this.listBytes,
+    required this.paintedTotalInSemantics,
+    required this.screenshotCount,
+    required this.screenshotSize,
+    required this.screenshotBytes,
   });
 
   final String tool;
@@ -97,10 +132,26 @@ final class _Result {
   final int offscreenFlagged;
   final int listBytes;
 
+  /// Whether the painted total surfaced in the semantic snapshot (false for a
+  /// faithful tool — the number is painted pixels, not a semantics node).
+  final bool paintedTotalInSemantics;
+  final int screenshotCount;
+  final ({int width, int height})? screenshotSize;
+  final int screenshotBytes;
+
   Iterable<String> get misses =>
       hits.entries.where((e) => !e.value).map((e) => e.key);
   String get recallFraction =>
       '${hits.values.where((v) => v).length}/${hits.length}';
+
+  /// The screenshot channel in one phrase: dimensions when the PNG decoded,
+  /// a count when it did not, or `none` when no image came back.
+  String get screenshotDescription {
+    if (screenshotCount == 0) return 'none';
+    final size = screenshotSize;
+    final dims = size == null ? 'undecoded' : '${size.width}x${size.height}';
+    return screenshotCount == 1 ? dims : '$dims x$screenshotCount';
+  }
 }
 
 final class _Tool {
@@ -109,14 +160,21 @@ final class _Tool {
     required this.serverExe,
     required this.connectTool,
     required this.observeTool,
+    required this.screenshotTool,
     required this.connectArgs,
     required this.parse,
+    this.screenshotArgs = const {},
   });
 
   final String entryPoint;
   final String serverExe;
   final String connectTool;
   final String observeTool;
+
+  /// The tool's own way to return a PNG of the window — the pixel channel the
+  /// painted screen can only be read through.
+  final String screenshotTool;
+  final Map<String, Object?> screenshotArgs;
   final Map<String, Object?> Function(Uri uri) connectArgs;
   final List<ReportedNode> Function(String text) parse;
 }
@@ -127,6 +185,7 @@ final _tools = <String, _Tool>{
     serverExe: 'flutter_driving_mcp_server',
     connectTool: 'attach',
     observeTool: 'snapshot',
+    screenshotTool: 'screenshot',
     connectArgs: (uri) => {'uri': uri.toString()},
     parse: parseFlutterDriving,
   ),
@@ -135,6 +194,7 @@ final _tools = <String, _Tool>{
     serverExe: 'marionette_mcp',
     connectTool: 'connect',
     observeTool: 'get_interactive_elements',
+    screenshotTool: 'take_screenshots',
     connectArgs: (uri) => {'uri': uri.toString()},
     parse: parseMarionette,
   ),
@@ -143,6 +203,12 @@ final _tools = <String, _Tool>{
     serverExe: 'flutter-mcp-toolkit-server',
     connectTool: 'fmt_connect_debug_app',
     observeTool: 'fmt_semantic_snapshot',
+    screenshotTool: 'fmt_get_screenshots',
+    // flutter_layer is the engine-level capture the other two tools return, so
+    // it is the fair comparison; the default `auto` resolves to desktop_window,
+    // which needs a --flutter-device flag the harness does not pass. compress:
+    // false guarantees a lossless PNG the IHDR decoder can read.
+    screenshotArgs: const {'compress': false, 'mode': 'flutter_layer'},
     connectArgs: (uri) => {
       'connection': {'uri': uri.toString(), 'mode': 'uri'},
     },
