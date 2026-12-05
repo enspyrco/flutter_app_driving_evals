@@ -8,3 +8,13 @@ workspace:
   - packages/fixture_app
   - packages/fixture_protocol
   - packages/driving_evals
+
+# marionette_material at the repo's HEAD uses marionette_flutter API
+# (MarionetteControlKind, MarionetteUiLibrary) that the published 0.7.0 lacks,
+# yet pins marionette_flutter to the hosted ^0.7.0 — an inconsistency in
+# marionette's own repo. Force both to the same monorepo HEAD so they agree.
+dependency_overrides:
+  marionette_flutter:
+    git:
+      url: https://github.com/leancodepl/marionette_mcp
+      path: packages/marionette_flutter
