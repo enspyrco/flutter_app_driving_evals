@@ -75,6 +75,37 @@ List<Target> targetsFor(FixtureScreen screen) => switch (screen) {
   FixtureScreen.menu => const [],
 };
 
+/// The invoice total the painted screen draws straight onto a canvas, with no
+/// semantics node. A faithful snapshot of the painted screen cannot carry it:
+/// only a screenshot has the pixels. Finding this string in a semantic snapshot
+/// would mean the tool surfaced the number some other way; none do.
+const paintedTotal = '42.00';
+
+/// Whether a tool's semantic snapshot carries the painted total at all. The
+/// text channel is blind to canvas-painted pixels, so this is false for every
+/// tool — the semantics-vs-pixels split the painted screen exists to show.
+bool semanticCarriesPaintedTotal(String snapshotText) =>
+    snapshotText.contains(paintedTotal);
+
+/// Width and height read from a PNG's IHDR chunk, or null if the bytes are not
+/// a PNG. The 8-byte signature is followed by a length and `IHDR`, then width
+/// and height as big-endian uint32s at byte offsets 16 and 20. Deterministic
+/// proof the screenshot channel returned a real raster of known size — not that
+/// a model could read it, which is a separate, model-graded axis.
+({int width, int height})? pngSize(List<int> bytes) {
+  const signature = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (bytes.length < 24) return null;
+  for (var i = 0; i < signature.length; i++) {
+    if (bytes[i] != signature[i]) return null;
+  }
+  int be32(int at) =>
+      (bytes[at] << 24) |
+      (bytes[at + 1] << 16) |
+      (bytes[at + 2] << 8) |
+      bytes[at + 3];
+  return (width: be32(16), height: be32(20));
+}
+
 /// Which targets a snapshot surfaced: a target is hit when some node's centre
 /// lies inside its rect. Recall, decoupled from whether a later task passed.
 Map<String, bool> recall(List<Target> targets, List<ReportedNode> nodes) => {
