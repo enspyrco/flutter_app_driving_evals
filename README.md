@@ -18,7 +18,10 @@ and grading can't be tuned to flatter one tool.
 
 The headline question is **token cost**: what does it cost, in tokens, to get
 real work done through each tool? The rest of this file is how we answer that
-honestly.
+honestly. But token cost on its own lies — the cheapest observation is often
+the one that saw the least — so it is one axis of four. The full scoring
+(observation fidelity, cost-per-success, failure behaviour, side effects) and
+why cost alone misleads are in [docs/metrics.md](docs/metrics.md).
 
 ## How we count tokens
 

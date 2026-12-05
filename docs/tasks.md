@@ -17,6 +17,10 @@ Each task names:
 
 ## Metrics recorded for every task
 
+These are the raw per-run numbers. The axes they feed — observation fidelity,
+cost-per-success, failure behaviour, side effects — and why token cost alone
+misleads are in [docs/metrics.md](metrics.md).
+
 Independent of the task's own pass/fail, each run records:
 
 - **success** — the oracle predicate held;
