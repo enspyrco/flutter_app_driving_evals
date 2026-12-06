@@ -72,6 +72,16 @@ void main() {
       // Usage sums across both model turns.
       expect(run.usage.total, 100 + 10 + 200 + 5);
 
+      // The trace records the call: its turn, name, args, observation and cost.
+      expect(run.trace, hasLength(1));
+      final traced = run.trace.single;
+      expect(traced.modelTurn, 1);
+      expect(traced.name, 'tap');
+      expect(traced.input['ref'], 's12');
+      expect(traced.observation, 'ok');
+      expect(traced.bytes, 42);
+      expect(traced.failed, isFalse);
+
       // The second request carries the call and its answer as turns.
       expect(seen, hasLength(2));
       final secondTurns = ModelRequest.decode(seen[1].request).turns;

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:driving_evals/src/agent_eval.dart';
@@ -131,6 +132,36 @@ Future<void> main(List<String> args) async {
     socketDir.deleteSync(recursive: true);
   }
   _printAggregate(tool, task, results);
+  _writeTrace(tool, task, results);
+}
+
+/// Writes the run set as JSON Lines — one line per run, each carrying the run's
+/// outcome and its full call trace — so the observation cost and which parts of
+/// each tool's observation the model actually acted on can be studied offline.
+/// The model call itself is never recorded; only the tool side the harness saw.
+void _writeTrace(ToolTarget tool, AgentTask task, List<_Run> results) {
+  if (results.isEmpty) return;
+  final dir = Directory('.dart_tool/driving_evals/traces')
+    ..createSync(recursive: true);
+  final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
+  final file = File('${dir.path}/${tool.name}_${task.id}_$stamp.jsonl');
+  final lines = [
+    for (final (i, r) in results.indexed)
+      jsonEncode({
+        'tool': tool.name,
+        'task': task.id,
+        'run': i + 1,
+        'passed': r.passed,
+        'stop': r.run.stop.name,
+        'tokens': r.run.usage.total,
+        'toolCalls': r.run.toolCalls,
+        'toolResultBytes': r.run.toolResultBytes,
+        'answer': r.run.answer,
+        'calls': [for (final c in r.run.trace) c.toJson()],
+      }),
+  ];
+  file.writeAsStringSync('${lines.join('\n')}\n');
+  print('   trace → ${file.path}');
 }
 
 /// One run end to end: launch the app, show the task's screen, connect the

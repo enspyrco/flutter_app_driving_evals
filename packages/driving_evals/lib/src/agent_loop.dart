@@ -75,9 +75,55 @@ final class AgentUsage {
   );
 }
 
+/// One tool call the model made, with the observation it heard back. This is
+/// the field-usage record the observation-cost frontier is built from: it keeps
+/// which tool was called with which arguments (so which refs the model actually
+/// used), the full text the tool returned, and that text's byte cost. From a
+/// run of these we can see which of a snapshot's elements the model acted on
+/// and which it was shown for nothing — the raw material for pruning a tool's
+/// observation down to what driving needs.
+final class AgentCall {
+  const AgentCall({
+    required this.modelTurn,
+    required this.name,
+    required this.input,
+    required this.observation,
+    required this.bytes,
+    required this.failed,
+  });
+
+  /// The model turn (1-based) this call was proposed on.
+  final int modelTurn;
+
+  /// The tool name as the model sent it.
+  final String name;
+
+  /// The arguments the model passed, e.g. `{ref: s12}`.
+  final Map<String, Object?> input;
+
+  /// The text the tool returned — the observation the model then read.
+  final String observation;
+
+  /// The bytes [observation] carried, the per-call observation cost.
+  final int bytes;
+
+  /// Whether the call came back as a failure rather than a result.
+  final bool failed;
+
+  Map<String, Object?> toJson() => {
+    'modelTurn': modelTurn,
+    'name': name,
+    'input': input,
+    'observation': observation,
+    'bytes': bytes,
+    'failed': failed,
+  };
+}
+
 /// What one agent run spent and said. [answer] is the model's final text,
 /// which a read task is graded on; [toolResultBytes] is the bytes the tool
-/// results carried, the observation cost the token eval cares about.
+/// results carried, the observation cost the token eval cares about; [trace] is
+/// every call the model made, in order, for the field-usage analysis.
 final class AgentRun {
   const AgentRun({
     required this.stop,
@@ -86,6 +132,7 @@ final class AgentRun {
     required this.toolCalls,
     required this.modelTurns,
     required this.toolResultBytes,
+    required this.trace,
   });
 
   final AgentStop stop;
@@ -94,6 +141,7 @@ final class AgentRun {
   final int toolCalls;
   final int modelTurns;
   final int toolResultBytes;
+  final List<AgentCall> trace;
 }
 
 /// Drives [ask] through a task: start from [prompt], offer [tools], and each
@@ -110,6 +158,7 @@ Future<AgentRun> runAgent({
   int maxTurns = 30,
 }) async {
   final turns = <ModelTurn>[UserSaid(prompt)];
+  final trace = <AgentCall>[];
   var usage = AgentUsage.zero;
   var toolCalls = 0;
   var toolResultBytes = 0;
@@ -138,6 +187,21 @@ Future<AgentRun> runAgent({
               turns.add(ToolAnswered(callId: call.id, result: ran.result));
               toolCalls++;
               toolResultBytes += ran.bytes;
+              final (observation, failed) = switch (ran.result) {
+                ToolRan(:final text) => (text, false),
+                ToolFailed(:final text) => (text, true),
+                ToolRefused(:final why) => (why, true),
+              };
+              trace.add(
+                AgentCall(
+                  modelTurn: modelTurns,
+                  name: call.name.asSent,
+                  input: call.input.object,
+                  observation: observation,
+                  bytes: ran.bytes,
+                  failed: failed,
+                ),
+              );
             }
             continue;
           case FinishedReply(:final text):
@@ -162,6 +226,7 @@ Future<AgentRun> runAgent({
       toolCalls: toolCalls,
       modelTurns: modelTurns,
       toolResultBytes: toolResultBytes,
+      trace: trace,
     );
   }
 
@@ -172,6 +237,7 @@ Future<AgentRun> runAgent({
     toolCalls: toolCalls,
     modelTurns: maxTurns,
     toolResultBytes: toolResultBytes,
+    trace: trace,
   );
 }
 
