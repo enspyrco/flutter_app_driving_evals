@@ -202,6 +202,11 @@ const agentTasks = <AgentTask>[
     check: StateReached(_l3, 'selectedItem == 150'),
     discriminates: 'a row never built until scrolled far down',
   ),
+  // L4's one-call drop-off with details(ref) holds only because this list
+  // declares its length (ListView.builder itemCount: 200), so the semantics
+  // carry scrollChildCount. An endless or paged feed reports no count, and
+  // then even details has to scroll and count — L4 measures the common
+  // "list knows its length" case, not every list.
   AgentTask(
     id: 'L4',
     screen: FixtureScreen.longList,
