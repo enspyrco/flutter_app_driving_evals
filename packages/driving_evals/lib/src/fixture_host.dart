@@ -13,14 +13,17 @@ import 'package:vm_service/vm_service_io.dart';
 /// reached straight over the VM service that no tool is told about.
 final class FixtureHost {
   FixtureHost._(
-    this._process,
+    this._appPid,
     this._service,
     this._isolateId,
     this.vmServiceUri,
     this.output,
   );
 
-  final Process _process;
+  /// The OS process id of the running app, from the VM service. The app is
+  /// started detached with `open`, so there is no child process to hold —
+  /// [close] ends it by this pid.
+  final int _appPid;
   final VmService _service;
   final String _isolateId;
 
@@ -31,8 +34,14 @@ final class FixtureHost {
   /// Everything the app wrote to stdout and stderr, for diagnosing a launch.
   final List<String> output;
 
-  /// Builds [target] in [project] for macOS, runs the built binary, and
-  /// connects to the oracle once the app announces its VM service.
+  /// Builds [target] in [project] for macOS, starts the built app behind the
+  /// frontmost window with `open -g` so launch never steals the user's focus,
+  /// and connects to the oracle once the app announces its VM service.
+  ///
+  /// `flutter run` and running the binary directly both bring a macOS app to
+  /// the front; only `open -g` on the bundle starts it in the background. Its
+  /// output goes to a file (there is no child process once `open` returns),
+  /// and the VM service address is read from there.
   static Future<FixtureHost> launch({
     required String project,
     required String target,
@@ -55,30 +64,32 @@ final class FixtureHost {
       }
     }
 
-    final binary = _binaryIn(project);
-    final process = await Process.start(
-      binary.path,
-      const [],
-      workingDirectory: project,
-    );
-    final output = <String>[];
-    final ready = Completer<Uri>();
-    void watch(Stream<List<int>> stream) => stream
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .listen((line) {
-          output.add(line);
-          final uri = _markerUri(line);
-          if (uri != null && !ready.isCompleted) ready.complete(uri);
-        });
-    watch(process.stdout);
-    watch(process.stderr);
+    final bundle = _bundleIn(project);
+    final outputFile =
+        File('$project/.dart_tool/driving_evals/app_output.log').absolute;
+    outputFile.parent.createSync(recursive: true);
+    outputFile.writeAsStringSync('');
+    final opened = await Process.run('open', [
+      '-n',
+      '-g',
+      '--stdout',
+      outputFile.path,
+      '--stderr',
+      outputFile.path,
+      bundle.path,
+    ], workingDirectory: project);
+    if (opened.exitCode != 0) {
+      throw StateError('open failed to start the app: ${opened.stderr}');
+    }
 
-    final Uri uri;
-    try {
-      uri = await ready.future.timeout(startTimeout);
-    } on TimeoutException {
-      process.kill();
+    final deadline = DateTime.now().add(startTimeout);
+    Uri? uri;
+    while (uri == null && DateTime.now().isBefore(deadline)) {
+      uri = _markerIn(outputFile.readAsStringSync());
+      if (uri == null) await Future<void>.delayed(_pollInterval);
+    }
+    final output = const LineSplitter().convert(outputFile.readAsStringSync());
+    if (uri == null) {
       throw StateError(
         'the app did not announce its VM service within '
         '${startTimeout.inSeconds}s:\n${output.join('\n')}',
@@ -88,12 +99,18 @@ final class FixtureHost {
     final service = await vmServiceConnectUri(uri.toString());
     final vm = await service.getVM();
     final isolates = vm.isolates;
-    if (isolates == null || isolates.isEmpty) {
-      process.kill();
-      throw StateError('the app announced its VM service but has no isolate');
+    final pid = vm.pid;
+    if (isolates == null || isolates.isEmpty || pid == null) {
+      await _kill(pid);
+      await service.dispose();
+      throw StateError(
+        'the app announced its VM service but has no isolate or pid',
+      );
     }
-    return FixtureHost._(process, service, isolates.first.id!, uri, output);
+    return FixtureHost._(pid, service, isolates.first.id!, uri, output);
   }
+
+  static const _pollInterval = Duration(milliseconds: 100);
 
   /// Shows [screen] with its state reset, and returns that fresh state.
   Future<FixtureState> show(FixtureScreen screen) async {
@@ -116,18 +133,44 @@ final class FixtureHost {
 
   Future<void> close() async {
     await _service.dispose();
-    _process.kill();
+    await _kill(_appPid);
   }
 
-  static File _binaryIn(String project) => File(
-    '$project/build/macos/Build/Products/Debug/'
-    'fixture_app.app/Contents/MacOS/fixture_app',
-  ).absolute;
+  /// The single `.app` bundle the build left, found rather than named so a
+  /// renamed fixture app still launches.
+  static Directory _bundleIn(String project) {
+    final products = Directory(
+      '$project/build/macos/Build/Products/Debug',
+    );
+    final apps = [
+      if (products.existsSync())
+        for (final entity in products.listSync())
+          if (entity is Directory && entity.path.endsWith('.app')) entity,
+    ];
+    if (apps.length != 1) {
+      throw StateError(
+        'expected one .app in ${products.path}, found ${apps.length}',
+      );
+    }
+    return apps.single.absolute;
+  }
 
-  static Uri? _markerUri(String line) {
+  /// The VM service address from the first marker line in [text], or null if
+  /// it has not been printed yet.
+  static Uri? _markerIn(String text) {
     const marker = '$vmServiceMarker ';
-    final start = line.indexOf(marker);
-    if (start < 0) return null;
-    return Uri.tryParse(line.substring(start + marker.length).trim());
+    for (final line in const LineSplitter().convert(text)) {
+      final start = line.indexOf(marker);
+      if (start < 0) continue;
+      final uri = Uri.tryParse(line.substring(start + marker.length).trim());
+      if (uri != null) return uri;
+    }
+    return null;
+  }
+
+  /// Ends the detached app by pid, if there is one.
+  static Future<void> _kill(int? pid) async {
+    if (pid == null) return;
+    await Process.run('kill', ['$pid']);
   }
 }
