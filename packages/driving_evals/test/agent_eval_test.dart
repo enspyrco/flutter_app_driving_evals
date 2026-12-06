@@ -98,6 +98,36 @@ void main() {
     });
   });
 
+  group('taskPassed — the list-length read task', () {
+    final l4 = _task('L4');
+    FixtureState list() => FixtureState(screen: FixtureScreen.longList);
+
+    test('accepts the total in the phrasings a model uses', () {
+      for (final answer in [
+        'The list contains 200 items.',
+        'There are 200.',
+        'It has 200 rows (items 0 through 199).',
+      ]) {
+        expect(
+          taskPassed(l4, state: list(), answer: answer),
+          isTrue,
+          reason: answer,
+        );
+      }
+    });
+
+    test('rejects the last index, a near miss, or an absent number', () {
+      // 199 is the last item's index; the count is 200, so it must not pass.
+      expect(taskPassed(l4, state: list(), answer: 'The last item is 199.'),
+          isFalse);
+      expect(taskPassed(l4, state: list(), answer: 'About 150.'), isFalse);
+      // 2000 or 1200 must not match the bare 200.
+      expect(taskPassed(l4, state: list(), answer: 'Roughly 2000 items'),
+          isFalse);
+      expect(taskPassed(l4, state: list(), answer: ''), isFalse);
+    });
+  });
+
   group('agentPrompt', () {
     test('carries the goal and names no tool or technique', () {
       final prompt = agentPrompt(_task('C4'));

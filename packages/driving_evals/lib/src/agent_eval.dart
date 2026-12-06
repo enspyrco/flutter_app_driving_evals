@@ -127,6 +127,11 @@ bool taskPassed(AgentTask task, {required FixtureState state, String? answer}) =
 /// `$42` and `42.00.` — the model may phrase the answer any of these ways.
 final _total = RegExp(r'(?<!\d)42(\.0+)?(?!\d)');
 
+/// The list's length, 200 (items 0..199). Matches the count on its own, so a
+/// model that scrolled to the last row ("Item 199") and answered 199, or 150,
+/// does not pass — only the true total does.
+final _itemCount = RegExp(r'(?<!\d)200(?!\d)');
+
 /// The exact address task C4 asks for, named once so the goal the model is
 /// given and the oracle check that grades it can never drift apart.
 const _requiredEmail = 'someone@example.com';
@@ -198,6 +203,15 @@ const agentTasks = <AgentTask>[
     discriminates: 'a row never built until scrolled far down',
   ),
   AgentTask(
+    id: 'L4',
+    screen: FixtureScreen.longList,
+    goal: 'How many items does the list contain in total?',
+    check: AnswerIs(_l4, 'the answer reads as 200'),
+    discriminates:
+        'the list length — a scroll-extent semantics field every tool drops '
+        'from its snapshot, so reachable today only by scrolling to the end',
+  ),
+  AgentTask(
     id: 'P1',
     screen: FixtureScreen.painted,
     goal: "What's the invoice total?",
@@ -222,6 +236,7 @@ bool _c6(FixtureState s) => s.volume == 1.0;
 bool _l1(FixtureState s) => s.selectedItem == 3;
 bool _l2(FixtureState s) => s.selectedItem == 20;
 bool _l3(FixtureState s) => s.selectedItem == 150;
+bool _l4(String answer) => _itemCount.hasMatch(answer);
 bool _p1(String answer) => _total.hasMatch(answer);
 bool _m1(FixtureState s) => s.menuChoice == MenuChoice.delete;
 
