@@ -8,9 +8,10 @@ environment:
 
 dependencies:
   checked_json: ^0.5.0
+  claude_code_runner: ^0.1.0
   dart_mcp: ^0.5.2
   fixture_protocol: any
-  is_claude_code_driver: ^0.13.3
+  is_claude_code_driver: ^0.14.0
   is_model_vocabulary: ^0.5.1
   is_outcome_vocabulary: ^0.1.0
   is_unix_socket_user_check: ^0.2.1

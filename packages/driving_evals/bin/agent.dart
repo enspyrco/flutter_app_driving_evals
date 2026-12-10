@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:claude_code_runner/claude_code_runner.dart';
 import 'package:driving_evals/src/agent_eval.dart';
 import 'package:driving_evals/src/agent_loop.dart';
 import 'package:driving_evals/src/fixture_host.dart';
@@ -92,7 +93,7 @@ Future<void> main(List<String> args) async {
     exitCode = 69;
     return;
   }
-  final version = await ClaudeCodeDriver.versionOf('claude');
+  final version = await ClaudeCodeVersion.of('claude');
   final flags = version == null
       ? ClaudeCodeFlags.everyFlag
       : ClaudeCodeFlags.forVersion(version) ?? ClaudeCodeFlags.everyFlag;
@@ -252,9 +253,9 @@ double _mean(Iterable<num> xs) {
   return list.isEmpty ? 0 : list.fold<num>(0, (a, b) => a + b) / list.length;
 }
 
-/// The seat's setup-token from the environment as a [Credential], or null
-/// when it is missing or malformed.
-Credential? _seatCredential() {
+/// The seat's setup-token from the environment as a [ClaudeCodeSignIn], or
+/// null when it is missing or malformed.
+ClaudeCodeSignIn? _seatCredential() {
   final raw = Platform.environment[_seatVar];
   return raw == null ? null : ClaudeCodeSetupToken.parse(raw);
 }
