@@ -182,7 +182,7 @@ Future<_Run> _oneRun({
   McpSession? session;
   try {
     await host.show(task.screen);
-    session = await McpSession.start(tool.serverExe, const []);
+    session = await McpSession.start(tool.serverExe, tool.serverArgs);
     await session.call(tool.connectTool, tool.connectArgs(host.vmServiceUri));
 
     final run = await runAgent(

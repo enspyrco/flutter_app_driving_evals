@@ -29,11 +29,17 @@ final class ToolTarget {
     required this.serverExe,
     required this.connectTool,
     required this.connectArgs,
+    this.serverArgs = const [],
   });
 
   final String name;
   final String entryPoint;
   final String serverExe;
+
+  /// Arguments passed to [serverExe] when it is started, for comparing two
+  /// configurations of the same server as separate targets (e.g. a diff flag
+  /// on versus off) with everything else held equal.
+  final List<String> serverArgs;
 
   /// The tool's own way to attach to a running app, and the arguments it
   /// takes given the app's VM service address.
@@ -46,6 +52,18 @@ const agentTools = <String, ToolTarget>{
     name: 'flutter_driving',
     entryPoint: 'lib/main_flutter_driving.dart',
     serverExe: 'flutter_driving_mcp_server',
+    connectTool: 'attach',
+    connectArgs: _uriArg,
+  ),
+  // The same flutter_driving server with its post-action change report turned
+  // off, so a run can be compared against the default (diffs on) with only that
+  // behaviour differing — does reporting what changed cut observation bytes and
+  // snapshot calls without hurting success?
+  'flutter_driving_nodiff': ToolTarget(
+    name: 'flutter_driving_nodiff',
+    entryPoint: 'lib/main_flutter_driving.dart',
+    serverExe: 'flutter_driving_mcp_server',
+    serverArgs: ['--no-report-changes'],
     connectTool: 'attach',
     connectArgs: _uriArg,
   ),
