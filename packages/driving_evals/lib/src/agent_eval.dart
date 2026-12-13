@@ -30,6 +30,7 @@ final class ToolTarget {
     required this.connectTool,
     required this.connectArgs,
     this.serverArgs = const [],
+    this.withheldTools = const {},
   });
 
   final String name;
@@ -40,6 +41,14 @@ final class ToolTarget {
   /// configurations of the same server as separate targets (e.g. a diff flag
   /// on versus off) with everything else held equal.
   final List<String> serverArgs;
+
+  /// Tool names the server exposes but the model is NOT offered, for asking
+  /// what the model does without a tool it would otherwise reach for (e.g.
+  /// withholding `snapshot` to see whether it trusts an action's change report
+  /// instead of re-observing). Each name must match a tool the server actually
+  /// exposes — [offeredFrom] fails loudly on a name that matches none, so a
+  /// typo can't silently leave the tool offered and void the comparison.
+  final Set<String> withheldTools;
 
   /// The tool's own way to attach to a running app, and the arguments it
   /// takes given the app's VM service address.
@@ -64,6 +73,19 @@ const agentTools = <String, ToolTarget>{
     entryPoint: 'lib/main_flutter_driving.dart',
     serverExe: 'flutter_driving_mcp_server',
     serverArgs: ['--no-report-changes'],
+    connectTool: 'attach',
+    connectArgs: _uriArg,
+  ),
+  // The same flutter_driving server with its change report on (the default),
+  // but the `snapshot` tool withheld from the model, so a run can be compared
+  // against diffs-on-with-snapshot to see whether the model trusts an action's
+  // change report instead of re-observing: does success hold when it cannot
+  // re-snapshot, or did it genuinely need the re-observation?
+  'flutter_driving_nosnapshot': ToolTarget(
+    name: 'flutter_driving_nosnapshot',
+    entryPoint: 'lib/main_flutter_driving.dart',
+    serverExe: 'flutter_driving_mcp_server',
+    withheldTools: {'snapshot'},
     connectTool: 'attach',
     connectArgs: _uriArg,
   ),

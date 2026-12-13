@@ -169,5 +169,29 @@ void main() {
       ];
       expect(offeredFrom(tools), isEmpty);
     });
+
+    Tool makeTool(String name) => Tool.fromMap({
+      'name': name,
+      'description': 'd',
+      'inputSchema': {'type': 'object', 'properties': <String, Object?>{}},
+    });
+
+    test('withholds a named tool from the offer, keeping the rest', () {
+      final offered = offeredFrom(
+        [makeTool('snapshot'), makeTool('tap'), makeTool('find')],
+        withhold: {'snapshot'},
+      );
+      expect(offered.map((t) => t.name.value), ['tap', 'find']);
+    });
+
+    test('throws when a withheld name matches no exposed tool', () {
+      expect(
+        () => offeredFrom(
+          [makeTool('snapshot'), makeTool('tap')],
+          withhold: {'snaphsot'}, // misspelt — must not silently no-op
+        ),
+        throwsStateError,
+      );
+    });
   });
 }

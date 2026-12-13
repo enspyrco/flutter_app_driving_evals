@@ -241,18 +241,32 @@ Future<AgentRun> runAgent({
   );
 }
 
-/// The tool's MCP tools as the model-agnostic [OfferedTool] shape. A name the
-/// vocabulary can't hold (over 64 characters, or an odd character) is dropped
-/// rather than failing the whole offer — the model simply isn't shown it.
-List<OfferedTool> offeredFrom(List<Tool> tools) => [
-  for (final tool in tools)
-    if (ToolName.parse(tool.name) case final name?)
-      OfferedTool(
-        name: name,
-        description: tool.description ?? '',
-        inputSchema: JsonObject.decode(jsonEncode(tool.inputSchema)),
-      ),
-];
+/// The tool's MCP tools as the model-agnostic [OfferedTool] shape, minus any
+/// in [withhold]. A name the vocabulary can't hold (over 64 characters, or an
+/// odd character) is dropped rather than failing the whole offer — the model
+/// simply isn't shown it. A [withhold] name that matches no exposed tool is a
+/// [StateError], not a silent no-op: a withheld-tool experiment must never run
+/// with the tool still offered because the name was misspelt or renamed.
+List<OfferedTool> offeredFrom(List<Tool> tools, {Set<String> withhold = const {}}) {
+  final exposed = {for (final tool in tools) tool.name};
+  final missing = withhold.difference(exposed);
+  if (missing.isNotEmpty) {
+    throw StateError(
+      'withheld tool(s) ${missing.toList()..sort()} not exposed by the '
+      'server (exposes ${exposed.toList()..sort()}) — nothing was withheld',
+    );
+  }
+  return [
+    for (final tool in tools)
+      if (!withhold.contains(tool.name))
+        if (ToolName.parse(tool.name) case final name?)
+          OfferedTool(
+            name: name,
+            description: tool.description ?? '',
+            inputSchema: JsonObject.decode(jsonEncode(tool.inputSchema)),
+          ),
+  ];
+}
 
 /// Runs each proposed call against [session] as a [ToolResult] the model
 /// hears. An unknown name or an errored call is a [ToolFailed], never an

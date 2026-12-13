@@ -192,7 +192,7 @@ Future<_Run> _oneRun({
       model: model,
       systemPrompt: _systemPrompt,
       prompt: agentPrompt(task),
-      tools: offeredFrom(await session.tools()),
+      tools: offeredFrom(await session.tools(), withhold: tool.withheldTools),
       run: runAgainst(session),
       maxTurns: _maxTurns,
     );
