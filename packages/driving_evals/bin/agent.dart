@@ -133,24 +133,31 @@ Future<void> main(List<String> args) async {
     socketDir.deleteSync(recursive: true);
   }
   _printAggregate(tool, task, results);
-  _writeTrace(tool, task, results);
+  _writeTrace(tool, task, model, results);
 }
 
 /// Writes the run set as JSON Lines — one line per run, each carrying the run's
 /// outcome and its full call trace — so the observation cost and which parts of
 /// each tool's observation the model actually acted on can be studied offline.
 /// The model call itself is never recorded; only the tool side the harness saw.
-void _writeTrace(ToolTarget tool, AgentTask task, List<_Run> results) {
+void _writeTrace(
+  ToolTarget tool,
+  AgentTask task,
+  ModelName model,
+  List<_Run> results,
+) {
   if (results.isEmpty) return;
   final dir = Directory('.dart_tool/driving_evals/traces')
     ..createSync(recursive: true);
   final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
-  final file = File('${dir.path}/${tool.name}_${task.id}_$stamp.jsonl');
+  final file =
+      File('${dir.path}/${tool.name}_${task.id}_${model.value}_$stamp.jsonl');
   final lines = [
     for (final (i, r) in results.indexed)
       jsonEncode({
         'tool': tool.name,
         'task': task.id,
+        'model': model.value,
         'run': i + 1,
         'passed': r.passed,
         'stop': r.run.stop.name,
