@@ -30,7 +30,7 @@ final class ToolTarget {
     required this.connectTool,
     required this.connectArgs,
     this.serverArgs = const [],
-    this.refusedTools = const {},
+    this.refusedAfterFirstUse = const {},
   });
 
   final String name;
@@ -42,18 +42,22 @@ final class ToolTarget {
   /// on versus off) with everything else held equal.
   final List<String> serverArgs;
 
-  /// Tool names that stay in the offer but whose every call is refused with a
-  /// recoverable result, for asking what the model does without a tool it would
-  /// otherwise reach for (e.g. refusing `snapshot` to see whether it trusts an
-  /// action's change report instead of re-observing). The tool is kept offered
-  /// on purpose: a call then routes through the agent loop, which returns a
-  /// `ToolRefused` the model can recover from, instead of a call to a withheld
-  /// name reaching the driver, which has no clean way to deny it and derails
-  /// the run (`stoppedPartway`) rather than measuring trust. Each name must
-  /// match a tool the server actually exposes — the runner fails loudly on a
-  /// name that matches none, so a typo can't silently refuse nothing and void
+  /// Tool names whose FIRST call per run runs for real but whose every later
+  /// call is refused with a recoverable result, for asking whether the model
+  /// trusts an action's change report instead of re-observing. `snapshot` is
+  /// the case this exists for: its first call is the opening observation, which
+  /// the flutter_driving server needs to set its baseline (until then actions
+  /// report no change) — refusing that would measure "no tree and no diffs at
+  /// all", not "diffs instead of re-snapshotting". So the first snapshot is
+  /// allowed; every re-snapshot is refused, forcing the model onto the change
+  /// reports. The tool is kept offered on purpose: a call then routes through
+  /// the agent loop, which returns a `ToolRefused` the model can recover from,
+  /// instead of a call to a withheld name reaching the driver, which has no
+  /// clean way to deny it and derails the run (`stoppedPartway`). Each name
+  /// must match a tool the server actually exposes — the runner fails loudly on
+  /// a name that matches none, so a typo can't silently refuse nothing and void
   /// the comparison.
-  final Set<String> refusedTools;
+  final Set<String> refusedAfterFirstUse;
 
   /// The tool's own way to attach to a running app, and the arguments it
   /// takes given the app's VM service address.
@@ -82,17 +86,19 @@ const agentTools = <String, ToolTarget>{
     connectArgs: _uriArg,
   ),
   // The same flutter_driving server with its change report on (the default),
-  // but every `snapshot` call refused with a recoverable result, so a run can
-  // be compared against diffs-on-with-snapshot to see whether the model trusts
-  // an action's change report instead of re-observing: does success hold when
-  // it cannot re-snapshot, or did it genuinely need the re-observation? The
-  // tool stays offered so the call routes through the loop and is refused
-  // cleanly (not withheld, which would derail the run at the driver).
-  'flutter_driving_nosnapshot': ToolTarget(
-    name: 'flutter_driving_nosnapshot',
+  // but re-snapshots refused: the first snapshot (the opening observation that
+  // sets the server's diff baseline) runs for real, and every later snapshot is
+  // refused. Compared against diffs-on-with-free-snapshot, this asks whether the
+  // model trusts an action's change report instead of re-observing: once it has
+  // seen the screen, does success hold when it cannot snapshot again, or did it
+  // genuinely need to re-observe? The tool stays offered so the call routes
+  // through the loop and is refused cleanly (not withheld, which would derail
+  // the run at the driver).
+  'flutter_driving_snapshot_once': ToolTarget(
+    name: 'flutter_driving_snapshot_once',
     entryPoint: 'lib/main_flutter_driving.dart',
     serverExe: 'flutter_driving_mcp_server',
-    refusedTools: {'snapshot'},
+    refusedAfterFirstUse: {'snapshot'},
     connectTool: 'attach',
     connectArgs: _uriArg,
   ),

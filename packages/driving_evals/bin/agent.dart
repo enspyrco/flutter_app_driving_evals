@@ -83,8 +83,9 @@ Future<void> main(List<String> args) async {
     exitCode = 69;
     return;
   }
-  final model =
-      ModelName.parse(Platform.environment[_modelVar] ?? _defaultModel)!;
+  final model = ModelName.parse(
+    Platform.environment[_modelVar] ?? _defaultModel,
+  )!;
   final signIn = _seatSignIn;
 
   final caller = await _currentUser();
@@ -111,8 +112,10 @@ Future<void> main(List<String> args) async {
 
   print('── ${tool.name} / ${task.id}: ${task.goal} ──');
   print('   grades: ${task.check.describe}');
-  print('   model $model, $runs run${runs == 1 ? '' : 's'}, '
-      'up to $_maxTurns turns each\n');
+  print(
+    '   model $model, $runs run${runs == 1 ? '' : 's'}, '
+    'up to $_maxTurns turns each\n',
+  );
 
   final results = <_Run>[];
   try {
@@ -150,8 +153,9 @@ void _writeTrace(
   final dir = Directory('.dart_tool/driving_evals/traces')
     ..createSync(recursive: true);
   final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
-  final file =
-      File('${dir.path}/${tool.name}_${task.id}_${model.value}_$stamp.jsonl');
+  final file = File(
+    '${dir.path}/${tool.name}_${task.id}_${model.value}_$stamp.jsonl',
+  );
   final lines = [
     for (final (i, r) in results.indexed)
       jsonEncode({
@@ -199,7 +203,7 @@ Future<_Run> _oneRun({
 
     final exposed = await session.tools();
     final exposedNames = {for (final t in exposed) t.name};
-    final missing = tool.refusedTools.difference(exposedNames);
+    final missing = tool.refusedAfterFirstUse.difference(exposedNames);
     if (missing.isNotEmpty) {
       throw StateError(
         'refused tool(s) ${missing.toList()..sort()} not exposed by '
@@ -215,7 +219,7 @@ Future<_Run> _oneRun({
       systemPrompt: _systemPrompt,
       prompt: agentPrompt(task),
       tools: offeredFrom(exposed),
-      run: runAgainst(session, refuse: tool.refusedTools),
+      run: runAgainst(session, refuseAfterFirstUse: tool.refusedAfterFirstUse),
       maxTurns: _maxTurns,
     );
 
@@ -266,8 +270,10 @@ void _printAggregate(ToolTarget tool, AgentTask task, List<_Run> results) {
   final resultBytes = results.map((r) => r.run.toolResultBytes);
   print('   tokens        ${_mean(tokens).round()} mean');
   print('   tool calls    ${_mean(calls).toStringAsFixed(1)} mean');
-  print('   result bytes  ${_mean(resultBytes).round()} mean  '
-      '(the observation cost)');
+  print(
+    '   result bytes  ${_mean(resultBytes).round()} mean  '
+    '(the observation cost)',
+  );
 }
 
 double _mean(Iterable<num> xs) {
