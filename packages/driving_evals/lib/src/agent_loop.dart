@@ -241,39 +241,53 @@ Future<AgentRun> runAgent({
   );
 }
 
-/// The tool's MCP tools as the model-agnostic [OfferedTool] shape, minus any
-/// in [withhold]. A name the vocabulary can't hold (over 64 characters, or an
-/// odd character) is dropped rather than failing the whole offer — the model
-/// simply isn't shown it. A [withhold] name that matches no exposed tool is a
-/// [StateError], not a silent no-op: a withheld-tool experiment must never run
-/// with the tool still offered because the name was misspelt or renamed.
-List<OfferedTool> offeredFrom(List<Tool> tools, {Set<String> withhold = const {}}) {
-  final exposed = {for (final tool in tools) tool.name};
-  final missing = withhold.difference(exposed);
-  if (missing.isNotEmpty) {
-    throw StateError(
-      'withheld tool(s) ${missing.toList()..sort()} not exposed by the '
-      'server (exposes ${exposed.toList()..sort()}) — nothing was withheld',
-    );
-  }
-  return [
-    for (final tool in tools)
-      if (!withhold.contains(tool.name))
-        if (ToolName.parse(tool.name) case final name?)
-          OfferedTool(
-            name: name,
-            description: tool.description ?? '',
-            inputSchema: JsonObject.decode(jsonEncode(tool.inputSchema)),
-          ),
-  ];
+/// The tool's MCP tools as the model-agnostic [OfferedTool] shape. A name the
+/// vocabulary can't hold (over 64 characters, or an odd character) is dropped
+/// rather than failing the whole offer — the model simply isn't shown it.
+List<OfferedTool> offeredFrom(List<Tool> tools) => [
+  for (final tool in tools)
+    if (ToolName.parse(tool.name) case final name?)
+      OfferedTool(
+        name: name,
+        description: tool.description ?? '',
+        inputSchema: JsonObject.decode(jsonEncode(tool.inputSchema)),
+      ),
+];
+
+/// The text a call to a refused tool hears: the tool stays offered so the call
+/// routes to the loop, but it does nothing and returns this recoverable message,
+/// so a run that insists on the refused tool fails cleanly while one that falls
+/// back to the action change report succeeds — the no-snapshot trust measure.
+String refusalFor(String toolName) =>
+    'The $toolName tool is unavailable for this run. Use the change report '
+    'returned by your actions instead.';
+
+/// The result a call to a name in [refuse] hears, or null when the call is not
+/// refused and should run for real. Pure so the deny decision is testable
+/// without an [McpSession]; [runAgainst] short-circuits on it before any IO.
+({ToolResult result, int bytes})? refusedResult(
+  CalledToolName name,
+  Set<String> refuse,
+) {
+  final asSent = name.asSent;
+  if (!refuse.contains(asSent)) return null;
+  final why = refusalFor(asSent);
+  return (result: ToolRefused(why), bytes: utf8.encode(why).length);
 }
 
 /// Runs each proposed call against [session] as a [ToolResult] the model
-/// hears. An unknown name or an errored call is a [ToolFailed], never an
+/// hears, except a call whose name is in [refuse], which returns a
+/// [ToolRefused] without touching the session — the way an offered-but-refused
+/// tool (e.g. `snapshot` in the no-snapshot arm) is denied cleanly so the model
+/// can recover, instead of a withheld name reaching the driver and derailing
+/// the run. An unknown name or an errored call is a [ToolFailed], never an
 /// exception that sinks the run. A returned image can't ride in a text-only
 /// tool result, so its presence is noted and its bytes still counted — the
 /// reason the painted/vision task cannot be driven through this loop yet.
-RunsOneCall runAgainst(McpSession session) => (call) async {
+RunsOneCall runAgainst(McpSession session, {Set<String> refuse = const {}}) =>
+    (call) async {
+  final refused = refusedResult(call.name, refuse);
+  if (refused != null) return refused;
   try {
     final reply = await session.call(call.name.asSent, call.input.object);
     final imageBytes = reply.pngs.fold(0, (n, p) => n + p.length);

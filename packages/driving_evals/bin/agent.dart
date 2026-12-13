@@ -197,14 +197,25 @@ Future<_Run> _oneRun({
     session = await McpSession.start(tool.serverExe, tool.serverArgs);
     await session.call(tool.connectTool, tool.connectArgs(host.vmServiceUri));
 
+    final exposed = await session.tools();
+    final exposedNames = {for (final t in exposed) t.name};
+    final missing = tool.refusedTools.difference(exposedNames);
+    if (missing.isNotEmpty) {
+      throw StateError(
+        'refused tool(s) ${missing.toList()..sort()} not exposed by '
+        '${tool.serverExe} (exposes ${exposedNames.toList()..sort()}) — '
+        'a refused name that matches nothing would void the comparison',
+      );
+    }
+
     final run = await runAgent(
       ask: ask,
       signIn: signIn,
       model: model,
       systemPrompt: _systemPrompt,
       prompt: agentPrompt(task),
-      tools: offeredFrom(await session.tools(), withhold: tool.withheldTools),
-      run: runAgainst(session),
+      tools: offeredFrom(exposed),
+      run: runAgainst(session, refuse: tool.refusedTools),
       maxTurns: _maxTurns,
     );
 

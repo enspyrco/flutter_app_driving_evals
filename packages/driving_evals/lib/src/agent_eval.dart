@@ -30,7 +30,7 @@ final class ToolTarget {
     required this.connectTool,
     required this.connectArgs,
     this.serverArgs = const [],
-    this.withheldTools = const {},
+    this.refusedTools = const {},
   });
 
   final String name;
@@ -42,13 +42,18 @@ final class ToolTarget {
   /// on versus off) with everything else held equal.
   final List<String> serverArgs;
 
-  /// Tool names the server exposes but the model is NOT offered, for asking
-  /// what the model does without a tool it would otherwise reach for (e.g.
-  /// withholding `snapshot` to see whether it trusts an action's change report
-  /// instead of re-observing). Each name must match a tool the server actually
-  /// exposes — [offeredFrom] fails loudly on a name that matches none, so a
-  /// typo can't silently leave the tool offered and void the comparison.
-  final Set<String> withheldTools;
+  /// Tool names that stay in the offer but whose every call is refused with a
+  /// recoverable result, for asking what the model does without a tool it would
+  /// otherwise reach for (e.g. refusing `snapshot` to see whether it trusts an
+  /// action's change report instead of re-observing). The tool is kept offered
+  /// on purpose: a call then routes through the agent loop, which returns a
+  /// `ToolRefused` the model can recover from, instead of a call to a withheld
+  /// name reaching the driver, which has no clean way to deny it and derails
+  /// the run (`stoppedPartway`) rather than measuring trust. Each name must
+  /// match a tool the server actually exposes — the runner fails loudly on a
+  /// name that matches none, so a typo can't silently refuse nothing and void
+  /// the comparison.
+  final Set<String> refusedTools;
 
   /// The tool's own way to attach to a running app, and the arguments it
   /// takes given the app's VM service address.
@@ -77,15 +82,17 @@ const agentTools = <String, ToolTarget>{
     connectArgs: _uriArg,
   ),
   // The same flutter_driving server with its change report on (the default),
-  // but the `snapshot` tool withheld from the model, so a run can be compared
-  // against diffs-on-with-snapshot to see whether the model trusts an action's
-  // change report instead of re-observing: does success hold when it cannot
-  // re-snapshot, or did it genuinely need the re-observation?
+  // but every `snapshot` call refused with a recoverable result, so a run can
+  // be compared against diffs-on-with-snapshot to see whether the model trusts
+  // an action's change report instead of re-observing: does success hold when
+  // it cannot re-snapshot, or did it genuinely need the re-observation? The
+  // tool stays offered so the call routes through the loop and is refused
+  // cleanly (not withheld, which would derail the run at the driver).
   'flutter_driving_nosnapshot': ToolTarget(
     name: 'flutter_driving_nosnapshot',
     entryPoint: 'lib/main_flutter_driving.dart',
     serverExe: 'flutter_driving_mcp_server',
-    withheldTools: {'snapshot'},
+    refusedTools: {'snapshot'},
     connectTool: 'attach',
     connectArgs: _uriArg,
   ),

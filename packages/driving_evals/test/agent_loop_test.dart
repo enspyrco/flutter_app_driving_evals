@@ -170,28 +170,23 @@ void main() {
       expect(offeredFrom(tools), isEmpty);
     });
 
-    Tool makeTool(String name) => Tool.fromMap({
-      'name': name,
-      'description': 'd',
-      'inputSchema': {'type': 'object', 'properties': <String, Object?>{}},
+  });
+
+  group('refusedResult', () {
+    CalledToolName named(String name) => CalledToolName.fromSent(name);
+
+    test('refuses a call whose name is in the refuse set, recoverably', () {
+      final refused = refusedResult(named('snapshot'), {'snapshot'});
+      expect(refused, isNotNull);
+      expect(refused!.result, isA<ToolRefused>());
+      expect((refused.result as ToolRefused).why, refusalFor('snapshot'));
+      // The refusal text is an observation the model reads, so it has a cost.
+      expect(refused.bytes, refusalFor('snapshot').length);
     });
 
-    test('withholds a named tool from the offer, keeping the rest', () {
-      final offered = offeredFrom(
-        [makeTool('snapshot'), makeTool('tap'), makeTool('find')],
-        withhold: {'snapshot'},
-      );
-      expect(offered.map((t) => t.name.value), ['tap', 'find']);
-    });
-
-    test('throws when a withheld name matches no exposed tool', () {
-      expect(
-        () => offeredFrom(
-          [makeTool('snapshot'), makeTool('tap')],
-          withhold: {'snaphsot'}, // misspelt — must not silently no-op
-        ),
-        throwsStateError,
-      );
+    test('returns null for a call not in the refuse set, so it runs for real', () {
+      expect(refusedResult(named('tap'), {'snapshot'}), isNull);
+      expect(refusedResult(named('snapshot'), const {}), isNull);
     });
   });
 }
