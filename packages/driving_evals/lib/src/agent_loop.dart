@@ -20,8 +20,9 @@ typedef AsksModel = Future<Outcome<ModelReply>> Function(ModelCall call);
 /// Runs one call the model proposed and returns the result the model hears,
 /// with the bytes that result carried — the observation cost, separate from
 /// the model's own thinking.
-typedef RunsOneCall =
-    Future<({ToolResult result, int bytes})> Function(ToolCall call);
+typedef RunsOneCall = Future<({ToolResult result, int bytes})> Function(
+  ToolCall call,
+);
 
 /// Why a run ended.
 enum AgentStop {
@@ -254,27 +255,71 @@ List<OfferedTool> offeredFrom(List<Tool> tools) => [
       ),
 ];
 
-/// Runs each proposed call against [session] as a [ToolResult] the model
-/// hears. An unknown name or an errored call is a [ToolFailed], never an
+/// The text a call to a re-used tool hears once its reuse is refused: the first
+/// call ran, so the model has observed once and the server is emitting change
+/// reports — this tells it to rely on those instead of observing again, so a
+/// run that insists on re-observing fails cleanly while one that trusts the
+/// change report succeeds. The re-snapshot trust measure.
+String refusalForReuse(String toolName) =>
+    'The $toolName tool can be used only once per run, and you have used it. '
+    'Use the change report returned by each action instead.';
+
+/// Allows the first call to each name in [refuseAfterFirstUse] and refuses
+/// every later call to it, holding the per-name counts, so one instance serves
+/// one run. The first snapshot is the opening observation the server needs to
+/// set its diff baseline; refusing it would measure "no tree and no diffs",
+/// not "diffs instead of re-snapshotting". Separated from the IO in [runAgainst]
+/// so the allow-first-then-refuse decision is testable without an [McpSession].
+final class RefusesReuse {
+  RefusesReuse(this._refuseAfterFirstUse);
+
+  final Set<String> _refuseAfterFirstUse;
+  final _used = <String>{};
+
+  /// The refusal result for a call to [name], or null when the call should run
+  /// for real (not a refused name, or its first use this run).
+  ({ToolResult result, int bytes})? forCall(CalledToolName name) {
+    final asSent = name.asSent;
+    if (!_refuseAfterFirstUse.contains(asSent)) return null;
+    if (_used.add(asSent)) return null; // first use of this name: allow it
+    final why = refusalForReuse(asSent);
+    return (result: ToolRefused(why), bytes: utf8.encode(why).length);
+  }
+}
+
+/// Runs each proposed call against [session] as a [ToolResult] the model hears,
+/// except a refused re-use (a later call to a name in [refuseAfterFirstUse]),
+/// which returns a [ToolRefused] without touching the session — the way reuse
+/// of an offered tool (e.g. re-snapshotting) is denied cleanly so the model can
+/// recover, instead of a withheld name reaching the driver and derailing the
+/// run. An unknown name or an errored call is a [ToolFailed], never an
 /// exception that sinks the run. A returned image can't ride in a text-only
 /// tool result, so its presence is noted and its bytes still counted — the
 /// reason the painted/vision task cannot be driven through this loop yet.
-RunsOneCall runAgainst(McpSession session) => (call) async {
-  try {
-    final reply = await session.call(call.name.asSent, call.input.object);
-    final imageBytes = reply.pngs.fold(0, (n, p) => n + p.length);
-    final text = reply.pngs.isEmpty
-        ? reply.text
-        : '${reply.text}\n[${reply.pngs.length} image(s), $imageBytes base64 '
-              'bytes, not included: a tool result carries only text]';
-    return (
-      result: reply.isError ? ToolFailed(text) : ToolRan(text),
-      bytes: reply.payloadBytes,
-    );
-  } on Object catch (e) {
-    return (result: ToolFailed('${call.name.asSent} failed: $e'), bytes: 0);
-  }
-};
+RunsOneCall runAgainst(
+  McpSession session, {
+  Set<String> refuseAfterFirstUse = const {},
+}) {
+  final refuser = RefusesReuse(refuseAfterFirstUse);
+  return (call) async {
+    final refused = refuser.forCall(call.name);
+    if (refused != null) return refused;
+    try {
+      final reply = await session.call(call.name.asSent, call.input.object);
+      final imageBytes = reply.pngs.fold(0, (n, p) => n + p.length);
+      final text = reply.pngs.isEmpty
+          ? reply.text
+          : '${reply.text}\n[${reply.pngs.length} image(s), $imageBytes base64 '
+                'bytes, not included: a tool result carries only text]';
+      return (
+        result: reply.isError ? ToolFailed(text) : ToolRan(text),
+        bytes: reply.payloadBytes,
+      );
+    } on Object catch (e) {
+      return (result: ToolFailed('${call.name.asSent} failed: $e'), bytes: 0);
+    }
+  };
+}
 
 /// Asks the driver listening on [socket] one [call] and returns the outcome,
 /// over the one-call-per-connection protocol: write the call, close the

@@ -83,8 +83,9 @@ Future<void> main(List<String> args) async {
     exitCode = 69;
     return;
   }
-  final model =
-      ModelName.parse(Platform.environment[_modelVar] ?? _defaultModel)!;
+  final model = ModelName.parse(
+    Platform.environment[_modelVar] ?? _defaultModel,
+  )!;
   final signIn = _seatSignIn;
 
   final caller = await _currentUser();
@@ -111,8 +112,10 @@ Future<void> main(List<String> args) async {
 
   print('── ${tool.name} / ${task.id}: ${task.goal} ──');
   print('   grades: ${task.check.describe}');
-  print('   model $model, $runs run${runs == 1 ? '' : 's'}, '
-      'up to $_maxTurns turns each\n');
+  print(
+    '   model $model, $runs run${runs == 1 ? '' : 's'}, '
+    'up to $_maxTurns turns each\n',
+  );
 
   final results = <_Run>[];
   try {
@@ -133,28 +136,40 @@ Future<void> main(List<String> args) async {
     socketDir.deleteSync(recursive: true);
   }
   _printAggregate(tool, task, results);
-  _writeTrace(tool, task, results);
+  _writeTrace(tool, task, model, results);
 }
 
 /// Writes the run set as JSON Lines — one line per run, each carrying the run's
 /// outcome and its full call trace — so the observation cost and which parts of
 /// each tool's observation the model actually acted on can be studied offline.
 /// The model call itself is never recorded; only the tool side the harness saw.
-void _writeTrace(ToolTarget tool, AgentTask task, List<_Run> results) {
+void _writeTrace(
+  ToolTarget tool,
+  AgentTask task,
+  ModelName model,
+  List<_Run> results,
+) {
   if (results.isEmpty) return;
   final dir = Directory('.dart_tool/driving_evals/traces')
     ..createSync(recursive: true);
   final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
-  final file = File('${dir.path}/${tool.name}_${task.id}_$stamp.jsonl');
+  final file = File(
+    '${dir.path}/${tool.name}_${task.id}_${model.value}_$stamp.jsonl',
+  );
   final lines = [
     for (final (i, r) in results.indexed)
       jsonEncode({
         'tool': tool.name,
         'task': task.id,
+        'model': model.value,
         'run': i + 1,
         'passed': r.passed,
         'stop': r.run.stop.name,
         'tokens': r.run.usage.total,
+        'input': r.run.usage.input,
+        'output': r.run.usage.output,
+        'cacheRead': r.run.usage.cacheRead,
+        'cacheCreation': r.run.usage.cacheCreation,
         'toolCalls': r.run.toolCalls,
         'toolResultBytes': r.run.toolResultBytes,
         'answer': r.run.answer,
@@ -186,14 +201,25 @@ Future<_Run> _oneRun({
     session = await McpSession.start(tool.serverExe, tool.serverArgs);
     await session.call(tool.connectTool, tool.connectArgs(host.vmServiceUri));
 
+    final exposed = await session.tools();
+    final exposedNames = {for (final t in exposed) t.name};
+    final missing = tool.refusedAfterFirstUse.difference(exposedNames);
+    if (missing.isNotEmpty) {
+      throw StateError(
+        'refused tool(s) ${missing.toList()..sort()} not exposed by '
+        '${tool.serverExe} (exposes ${exposedNames.toList()..sort()}) — '
+        'a refused name that matches nothing would void the comparison',
+      );
+    }
+
     final run = await runAgent(
       ask: ask,
       signIn: signIn,
       model: model,
       systemPrompt: _systemPrompt,
       prompt: agentPrompt(task),
-      tools: offeredFrom(await session.tools()),
-      run: runAgainst(session),
+      tools: offeredFrom(exposed),
+      run: runAgainst(session, refuseAfterFirstUse: tool.refusedAfterFirstUse),
       maxTurns: _maxTurns,
     );
 
@@ -244,8 +270,10 @@ void _printAggregate(ToolTarget tool, AgentTask task, List<_Run> results) {
   final resultBytes = results.map((r) => r.run.toolResultBytes);
   print('   tokens        ${_mean(tokens).round()} mean');
   print('   tool calls    ${_mean(calls).toStringAsFixed(1)} mean');
-  print('   result bytes  ${_mean(resultBytes).round()} mean  '
-      '(the observation cost)');
+  print(
+    '   result bytes  ${_mean(resultBytes).round()} mean  '
+    '(the observation cost)',
+  );
 }
 
 double _mean(Iterable<num> xs) {

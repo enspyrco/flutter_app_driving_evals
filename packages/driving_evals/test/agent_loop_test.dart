@@ -169,5 +169,37 @@ void main() {
       ];
       expect(offeredFrom(tools), isEmpty);
     });
+
+  });
+
+  group('RefusesReuse', () {
+    CalledToolName named(String name) => CalledToolName.fromSent(name);
+
+    test('allows the first call to a refused name, refuses later ones', () {
+      final refuser = RefusesReuse({'snapshot'});
+      // First snapshot is the opening observation — it runs for real.
+      expect(refuser.forCall(named('snapshot')), isNull);
+      // Every re-snapshot is refused, recoverably.
+      final again = refuser.forCall(named('snapshot'));
+      expect(again, isNotNull);
+      expect(again!.result, isA<ToolRefused>());
+      expect((again.result as ToolRefused).why, refusalForReuse('snapshot'));
+      // The refusal text is an observation the model reads, so it has a cost.
+      expect(again.bytes, refusalForReuse('snapshot').length);
+      // Still refused on the third call.
+      expect(refuser.forCall(named('snapshot')), isNotNull);
+    });
+
+    test('never refuses a name that is not in the set', () {
+      final refuser = RefusesReuse({'snapshot'});
+      expect(refuser.forCall(named('tap')), isNull);
+      expect(refuser.forCall(named('tap')), isNull);
+    });
+
+    test('an empty set refuses nothing, even on reuse', () {
+      final refuser = RefusesReuse(const {});
+      expect(refuser.forCall(named('snapshot')), isNull);
+      expect(refuser.forCall(named('snapshot')), isNull);
+    });
   });
 }
