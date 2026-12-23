@@ -11,10 +11,10 @@ linter:
   rules:
     - avoid_dynamic_calls
 
-# The is_lint_rules plugin's findings are infos: run `dart analyze --fatal-infos`.
+# The enspyr_lint_rules plugin's findings are infos: run `dart analyze --fatal-infos`.
 plugins:
-  is_lint_rules:
-    version: ^0.1.6
+  enspyr_lint_rules:
+    version: ^0.1.0
     diagnostics:
       no_dynamic: true
       no_cast_from_untyped: true
